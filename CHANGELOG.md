@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 alpha — 2026-12-23
+
+A maintenance release: an up-to-date stack, and a fix for tokenized exports with Hugging Face
+tokenizers. Installed copies of 0.4.0 can update from inside the app.
 
 ### Changed
 - Updated the whole stack: Tauri 2.13, DuckDB 2.0.1, SQLite 3.55 (`rusqlite` 0.44),
-  Hugging Face `tokenizers` 1.0, `parquet`/`arrow` 60.2 and all smaller dependencies. Token ids
-  in exports are unchanged. `tokenizer.json` files in the new 2.0 format also load.
+  Hugging Face `tokenizers` 1.0, `parquet`/`arrow` 60.2 and all smaller dependencies. The new
+  `tokenizers` gives the same token ids as before. `tokenizer.json` files in the new 2.0
+  format also load.
 
 ### Fixed
 - With a Hugging Face tokenizer, a special token written literally in a document (such as
