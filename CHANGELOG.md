@@ -7,6 +7,11 @@
   Hugging Face `tokenizers` 1.0, `parquet`/`arrow` 60.2 and all smaller dependencies. Token ids
   in exports are unchanged. `tokenizer.json` files in the new 2.0 format also load.
 
+### Fixed
+- With a Hugging Face tokenizer, a special token written literally in a document (such as
+  `<|endoftext|>`, `</s>` or `[SEP]`) was exported as the real special token, adding false
+  document boundaries. It is now tokenized as text. tiktoken encodings were not affected.
+
 ## 0.4.0 alpha — 2026-11-18
 
 Nicer to use: pick plugins from a list, score now and choose thresholds later, pay the model

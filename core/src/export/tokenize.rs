@@ -64,9 +64,13 @@ impl Tokenizer {
         match self {
             Tokenizer::Tiktoken { bpe, .. } => Ok(bpe.encode_ordinary(text)),
             // `encode_into` stays on this thread; export already encodes documents in parallel.
+            // `no_specials` only stops the post-processor adding [CLS]/[SEP]; without
+            // `encode_special_tokens`, a special token written in the text (`<|endoftext|>`) would
+            // still become its id. Non-special added tokens are matched either way.
             Tokenizer::HuggingFace { tok, .. } => {
                 let mut tokens = Vec::with_capacity(text.len() / 4);
-                tok.encode_into(text, &tokenizers::EncodeOptions::no_specials(), &mut tokens)
+                let options = tokenizers::EncodeOptions::no_specials().with_encode_special_tokens(true);
+                tok.encode_into(text, &options, &mut tokens)
                     .map_err(|e| AppError::Internal(format!("Tokenizing failed: {e}")))?;
                 Ok(tokens.into_iter().map(u32::from).collect())
             }
@@ -130,6 +134,46 @@ mod tests {
         assert_eq!(ids, [3, 4, 5, 6]);
         assert_eq!(t.decode(&ids), "hello world tokenizer");
         assert_eq!(t.encode("hello qqq").unwrap(), [3, 0]);
+        // A literal "[SEP]" in text goes through the model as text, never as the special token.
+        let ids = t.encode("hello [SEP] world").unwrap();
+        assert!(!ids.contains(&2), "{ids:?}");
+        assert_eq!(ids, [3, 0, 0, 0, 4]);
+    }
+
+    #[test]
+    fn hugging_face_byte_level_keeps_literal_endoftext_as_text() {
+        // A GPT-2 style byte-level BPE: `<|endoftext|>` is a special added token, `<tool>` a
+        // non-special one (added vocabulary, matched like any other token).
+        let json = r###"{
+            "version": "1.0", "truncation": null, "padding": null,
+            "added_tokens": [
+                {"id": 0, "content": "<|endoftext|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+                {"id": 14, "content": "<tool>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false}
+            ],
+            "normalizer": null,
+            "pre_tokenizer": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true},
+            "post_processor": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true},
+            "decoder": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true},
+            "model": {
+                "type": "BPE", "dropout": null, "unk_token": null, "continuing_subword_prefix": null,
+                "end_of_word_suffix": null, "fuse_unk": false, "byte_fallback": false, "ignore_merges": false,
+                "vocab": {"<|endoftext|>": 0, "<": 1, "|": 2, "e": 3, "n": 4, "d": 5, "o": 6, "f": 7, "t": 8,
+                          "x": 9, ">": 10, "\u0120": 11, "h": 12, "i": 13, "<tool>": 14},
+                "merges": []
+            }
+        }"###;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tokenizer.json");
+        std::fs::write(&path, json).unwrap();
+        let t = Tokenizer::load(&TokenizerChoice::HuggingFace(path.to_string_lossy().into_owned())).unwrap();
+        // Export still appends the real end-of-text id after each document.
+        assert_eq!(t.info().eos_id, Some(0));
+        let text = "hi <|endoftext|>hi";
+        let ids = t.encode(text).unwrap();
+        assert!(!ids.contains(&0), "{ids:?}");
+        assert_eq!(t.decode(&ids), text);
+        // Non-special added tokens are unaffected.
+        assert_eq!(t.encode("hi<tool>").unwrap(), [12, 13, 14]);
     }
 
     #[test]
