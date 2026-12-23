@@ -38,7 +38,7 @@ impl Tokenizer {
                 Ok(Tokenizer::Tiktoken { bpe, info })
             }
             TokenizerChoice::HuggingFace(path) => {
-                let tok = tokenizers::Tokenizer::from_file(path)
+                let tok = tokenizers::from_file(path)
                     .map_err(|e| AppError::InvalidInput(format!("Could not load tokenizer {path}: {e}")))?;
                 let vocab = tok.get_vocab_size(true) as u64;
                 let eos_id = HF_EOS_CANDIDATES.iter().find_map(|t| tok.token_to_id(t));
@@ -63,10 +63,13 @@ impl Tokenizer {
     pub fn encode(&self, text: &str) -> AppResult<Vec<u32>> {
         match self {
             Tokenizer::Tiktoken { bpe, .. } => Ok(bpe.encode_ordinary(text)),
-            Tokenizer::HuggingFace { tok, .. } => tok
-                .encode(text, false)
-                .map(|e| e.get_ids().to_vec())
-                .map_err(|e| AppError::Internal(format!("Tokenizing failed: {e}"))),
+            // `encode_into` stays on this thread; export already encodes documents in parallel.
+            Tokenizer::HuggingFace { tok, .. } => {
+                let mut tokens = Vec::with_capacity(text.len() / 4);
+                tok.encode_into(text, &tokenizers::EncodeOptions::no_specials(), &mut tokens)
+                    .map_err(|e| AppError::Internal(format!("Tokenizing failed: {e}")))?;
+                Ok(tokens.into_iter().map(u32::from).collect())
+            }
         }
     }
 
@@ -74,7 +77,9 @@ impl Tokenizer {
     pub fn decode(&self, ids: &[u32]) -> String {
         match self {
             Tokenizer::Tiktoken { bpe, .. } => bpe.decode(ids).unwrap_or_default(),
-            Tokenizer::HuggingFace { tok, .. } => tok.decode(ids, false).unwrap_or_default(),
+            Tokenizer::HuggingFace { tok, .. } => {
+                tok.decode(ids, &tokenizers::DecodeOptions::keep_specials()).unwrap_or_default()
+            },
         }
     }
 }
@@ -95,6 +100,36 @@ mod tests {
         assert_eq!(big.info().dtype, "uint32");
         // "<|endoftext|>" in text is encoded as ordinary text, never as the special token.
         assert!(!big.encode("<|endoftext|>").unwrap().contains(&100_257));
+    }
+
+    #[test]
+    fn hugging_face_file_encodes_without_special_tokens() {
+        // A `1.0` file, as published on the Hub, whose post-processor would add [CLS] and [SEP].
+        let json = r###"{
+            "version": "1.0", "truncation": null, "padding": null,
+            "added_tokens": [
+                {"id": 1, "content": "[CLS]", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+                {"id": 2, "content": "[SEP]", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}
+            ],
+            "normalizer": {"type": "Lowercase"},
+            "pre_tokenizer": {"type": "Whitespace"},
+            "post_processor": {"type": "BertProcessing", "sep": ["[SEP]", 2], "cls": ["[CLS]", 1]},
+            "decoder": {"type": "WordPiece", "prefix": "##", "cleanup": false},
+            "model": {
+                "type": "WordPiece", "unk_token": "[UNK]", "continuing_subword_prefix": "##", "max_input_chars_per_word": 100,
+                "vocab": {"[UNK]": 0, "[CLS]": 1, "[SEP]": 2, "hello": 3, "world": 4, "token": 5, "##izer": 6}
+            }
+        }"###;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tokenizer.json");
+        std::fs::write(&path, json).unwrap();
+        let t = Tokenizer::load(&TokenizerChoice::HuggingFace(path.to_string_lossy().into_owned())).unwrap();
+        assert_eq!(t.info().vocab_size, 7);
+        assert_eq!(t.info().eos_id, Some(2));
+        let ids = t.encode("Hello world tokenizer").unwrap();
+        assert_eq!(ids, [3, 4, 5, 6]);
+        assert_eq!(t.decode(&ids), "hello world tokenizer");
+        assert_eq!(t.encode("hello qqq").unwrap(), [3, 0]);
     }
 
     #[test]

@@ -220,6 +220,8 @@ Record non-obvious decisions here, newest first.
 | 2026-11-17 | The engine moved to `aeon-core`, and operations to `ops.rs` | The CLI, API and MCP server need it without Tauri; one implementation keeps all four frontends in step |
 | 2026-11-15 | CSP `connect-src` includes `'self'`; Trunk's `wasm-opt` is off and the UI crate uses `opt-level = "z"` | The frontend fetches its own `.wasm`, which a CSP without `'self'` blocks (only visible in release builds; dev doesn't enforce the CSP). `wasm-opt` is downloaded at build time and failed offline |
 | 2026-11-15 | Export shard sizes and reported sizes use MiB | One unit everywhere (the UI's byte formatting is binary) |
+| 2026-12-23 | `tokenizers` 1.0 (replaces 0.22), with default features plus `regex` | The default features cover every model type, and `regex` is the same pure-Rust engine as before. Token ids matched 0.22 on Unigram, BPE and WordPiece tokenizers |
+| 2026-12-23 | `tauri-action` stays on v0 | v1 changes the download URLs in `latest.json`, which installed copies use to update; move only together with a tested release |
 | 2026-11-15 | `tokenizers` 0.22 with `fancy-regex`, not the 1.0 release candidate or Oniguruma | Stable release; pure-Rust regex avoids building a C library on Windows |
 | 2026-11-15 | `serde_json` with `preserve_order` | Metadata keeps the source's key order, and the import preview lists fields in file order |
 | 2026-11-15 | Not adopting DuckDB for the alpha | The per-document steps are Rust either way and storage is already Parquet, which DuckDB reads natively; it fits later as an optional SQL explorer, without migrating data |

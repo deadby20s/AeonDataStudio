@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Updated the whole stack: Tauri 2.13, DuckDB 2.0.1, SQLite 3.55 (`rusqlite` 0.44),
+  Hugging Face `tokenizers` 1.0, `parquet`/`arrow` 60.2 and all smaller dependencies. Token ids
+  in exports are unchanged. `tokenizer.json` files in the new 2.0 format also load.
+
 ## 0.4.0 alpha — 2026-11-18
 
 Nicer to use: pick plugins from a list, score now and choose thresholds later, pay the model
